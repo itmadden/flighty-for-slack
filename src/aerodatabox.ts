@@ -67,14 +67,39 @@ function deriveStatusLabel(rawStatus: string, delayMinutes: number): string {
   if (s === "diverted") return "Diverted";
   if (s === "arrived") return "Arrived";
   if (s === "enroute") return "In flight";
-  if (delayMinutes >= 15) return `Delayed ${formatDelay(delayMinutes)}`;
+  if (delayMinutes >= 10) return `Delayed ${formatDelay(delayMinutes)}`;
   return "On time";
 }
 
-/** Parse the first record of an AeroDataBox response into FlightInfo. */
-export function parseFlightInfo(raw: unknown[] | null): FlightInfo | null {
+/**
+ * When a flight number operates multiple legs in one day the API returns all
+ * of them.  Pick the leg whose scheduled departure is closest to the calendar
+ * departure time so we don't accidentally show the wrong city pair.
+ */
+function pickLeg(raw: unknown[], departureHint?: Date): unknown {
+  if (raw.length === 1 || !departureHint) return raw[0];
+  let best = raw[0];
+  let bestDelta = Infinity;
+  for (const r of raw) {
+    const dep = toDate((r as any).departure?.scheduledTime?.utc);
+    if (dep) {
+      const delta = Math.abs(dep.getTime() - departureHint.getTime());
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        best = r;
+      }
+    }
+  }
+  return best;
+}
+
+/** Parse the best-matching record of an AeroDataBox response into FlightInfo. */
+export function parseFlightInfo(
+  raw: unknown[] | null,
+  departureHint?: Date,
+): FlightInfo | null {
   if (!raw || raw.length === 0) return null;
-  const f = raw[0] as any;
+  const f = pickLeg(raw, departureHint) as any;
 
   const arrivalUtc = bestTime(f.arrival);
   const arrivalScheduledUtc = toDate(f.arrival?.scheduledTime?.utc);
@@ -99,6 +124,7 @@ export function parseFlightInfo(raw: unknown[] | null): FlightInfo | null {
 export async function getFlightInfo(
   flightNumber: string,
   date: string,
+  departureHint?: Date,
 ): Promise<FlightInfo | null> {
-  return parseFlightInfo(await fetchFlight(flightNumber, date));
+  return parseFlightInfo(await fetchFlight(flightNumber, date), departureHint);
 }

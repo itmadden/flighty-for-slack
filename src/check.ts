@@ -75,7 +75,7 @@ export async function buildFlightPlan(
   let landing = flight.end;
 
   // Live enrichment.
-  const info = await getFlightInfo(`${flight.airline}${flight.number}`, flight.date);
+  const info = await getFlightInfo(`${flight.airline}${flight.number}`, flight.date, flight.start);
   if (info) {
     if (info.originAirport) params.originAirport = info.originAirport;
     if (info.destinationAirport) params.destinationAirport = info.destinationAirport;
