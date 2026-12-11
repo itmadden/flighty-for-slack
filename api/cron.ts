@@ -3,22 +3,29 @@
 // and returns the outcome as JSON.
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { checkAndUpdate } from "../src/check.js";
+import { authorizeCron } from "../src/cron-auth.js";
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // If CRON_SECRET is configured, Vercel Cron sends it as a bearer token.
-  // Reject anything that doesn't match so the endpoint can't be triggered by
-  // random traffic.
-  const secret = process.env.CRON_SECRET;
-  if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+  // Vercel Cron sends CRON_SECRET as a bearer token. The secret is mandatory:
+  // without it the endpoint refuses to run at all, so it can never be
+  // triggered (or read) by random traffic.
+  const auth = authorizeCron(process.env.CRON_SECRET, req.headers.authorization);
+  if (auth === "unconfigured") {
+    console.error("CRON_SECRET is not set — refusing to run. Set it in the Vercel project.");
+    return res.status(500).json({ ok: false, error: "Server is not configured." });
+  }
+  if (auth === "unauthorized") {
     return res.status(401).json({ ok: false, error: "Unauthorized" });
   }
 
   try {
+    // The reason can include calendar event titles: keep it in the logs and
+    // out of the HTTP response.
     const result = await checkAndUpdate({ log: (m) => console.log(m) });
-    return res.status(200).json({ ok: true, ...result });
+    return res.status(200).json({ ok: true, action: result.action });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("check failed:", message);
-    return res.status(500).json({ ok: false, error: message });
+    return res.status(500).json({ ok: false, error: "Check failed." });
   }
 }

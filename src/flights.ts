@@ -1,4 +1,5 @@
 import type { calendar_v3 } from "googleapis";
+import { config } from "./config.js";
 
 export interface Flight {
   /** Full display summary, e.g. "Flight to Orange County (UA 5440)". */
@@ -28,8 +29,43 @@ export interface Flight {
 const FLIGHT_TITLE =
   /^flight to\s+(?<destination>.+?)\s*\((?<airline>[A-Z0-9]{2,3}?)\s*(?<number>\d{1,4})\)\s*$/i;
 
-/** Parse a single calendar event into a Flight, or null if it isn't one. */
-export function parseFlight(event: calendar_v3.Schema$Event): Flight | null {
+/**
+ * Whether an event is allowed to drive the Slack status.
+ *
+ * Anyone can drop an invitation onto a calendar, so a matching title is not
+ * enough. The event must come from a source the owner controls — organized on
+ * this calendar, created by Gmail from a booking email, or organized by an
+ * explicitly allowlisted address — and if the owner is listed as a guest they
+ * must have accepted it. Cancelled events never count.
+ */
+export function isTrustedEvent(
+  event: calendar_v3.Schema$Event,
+  trustedOrganizers: string[] = [],
+): boolean {
+  if (event.status === "cancelled") return false;
+
+  const self = event.attendees?.find((a) => a.self);
+  if (self && self.responseStatus !== "accepted") return false;
+
+  if (event.organizer?.self === true) return true;
+  if (event.eventType === "fromGmail") return true;
+
+  const organizer = event.organizer?.email?.trim().toLowerCase();
+  if (!organizer || !trustedOrganizers.includes(organizer)) return false;
+  // Someone else's event: only once the owner has explicitly accepted it.
+  return self?.responseStatus === "accepted";
+}
+
+/**
+ * Parse a single calendar event into a Flight, or null if it isn't one (or
+ * isn't from a trusted source — see isTrustedEvent).
+ */
+export function parseFlight(
+  event: calendar_v3.Schema$Event,
+  trustedOrganizers: string[] = config.google.trustedOrganizers,
+): Flight | null {
+  if (!isTrustedEvent(event, trustedOrganizers)) return null;
+
   const title = event.summary?.trim();
   if (!title) return null;
 
@@ -59,9 +95,12 @@ export function parseFlight(event: calendar_v3.Schema$Event): Flight | null {
 }
 
 /** Parse every flight out of a list of calendar events. */
-export function parseFlights(events: calendar_v3.Schema$Event[]): Flight[] {
+export function parseFlights(
+  events: calendar_v3.Schema$Event[],
+  trustedOrganizers: string[] = config.google.trustedOrganizers,
+): Flight[] {
   return events
-    .map(parseFlight)
+    .map((event) => parseFlight(event, trustedOrganizers))
     .filter((f): f is Flight => f !== null)
     .sort((a, b) => a.start.getTime() - b.start.getTime());
 }

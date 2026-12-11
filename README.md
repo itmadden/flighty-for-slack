@@ -120,9 +120,10 @@ Deploy it:
    # optional: GOOGLE_CALENDAR_ID, PREFLIGHT_HOURS
    ```
    (Or paste them in the Vercel dashboard under **Settings → Environment Variables**.)
-3. Protect the endpoint so only Vercel Cron can trigger it. Set a `CRON_SECRET`;
-   Vercel automatically sends it as `Authorization: Bearer <CRON_SECRET>`, and the
-   function rejects anything else:
+3. Set a `CRON_SECRET` so only Vercel Cron can trigger the endpoint. This is
+   **required**: Vercel automatically sends it as
+   `Authorization: Bearer <CRON_SECRET>`, the function rejects anything else,
+   and it refuses to run at all if the secret isn't set:
    ```bash
    vercel env add CRON_SECRET production   # any long random string
    ```
@@ -141,6 +142,8 @@ the **Cron Jobs** tab.
 | Variable                 | Default        | Purpose                                             |
 | ------------------------ | -------------- | --------------------------------------------------- |
 | `GOOGLE_CALENDAR_ID`     | `primary`      | Which calendar to read.                             |
+| `TRUSTED_ORGANIZERS`     | _(none)_       | Comma-separated emails whose invitations may set your status once you accept them. |
+| `CRON_SECRET`            | _(required on Vercel)_ | Bearer token Vercel Cron sends to `/api/cron`. |
 | `RAPIDAPI_KEY`           | _(none)_       | AeroDataBox key for airport codes + live status.    |
 | `PREFLIGHT_HOURS`        | `3`            | Hours before departure to show the pre-flight status.|
 | `POST_ARRIVAL_BUFFER_MINUTES` | `15`      | Minutes to keep the "Arrived" status up after landing.|
@@ -186,6 +189,14 @@ actual landing, plus the buffer) before clearing.
 
 `status_text_canonical` is set to `"Out of office"` so Slack renders the OOO
 message; the visible pill stays the flight status.
+
+## Which events count
+
+A matching title isn't enough, since anyone can send you a calendar invitation.
+An event only sets your status if you organized it, Gmail created it from a
+booking email, or its organizer is listed in `TRUSTED_ORGANIZERS` — and, where
+you're listed as a guest, only once you've accepted. Cancelled events and
+pending, tentative or declined invitations are ignored.
 
 ## Live flight data
 

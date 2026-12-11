@@ -36,6 +36,14 @@ export const config = {
     get calendarId() {
       return optional("GOOGLE_CALENDAR_ID", "primary");
     },
+    // Organizers (other than you) whose accepted invitations may set your
+    // status. Comma-separated emails; empty by default.
+    get trustedOrganizers() {
+      return optional("TRUSTED_ORGANIZERS", "")
+        .split(",")
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean);
+    },
   },
   slack: {
     get userToken() {
