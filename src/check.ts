@@ -95,8 +95,21 @@ export async function buildFlightPlan(
   const landed = status === "arrived" || (status === undefined && pastLanding);
   params.arrived = landed;
   // Past the estimated landing but the API still has it airborne (e.g. EnRoute)
-  // -> "Landing soon" rather than "Arrived", and the bar stays short of full.
+  // -> "Landing soon" rather than "Arrived"; the bar only turns green on landing.
   params.landingSoon = !landed && pastLanding && status !== undefined;
+
+  // Bar colour/state. Cancelled and diverted flights keep the plain blue,
+  // time-based bar rather than being coloured as delayed.
+  const cancelledOrDiverted =
+    status !== undefined && (status.includes("cancel") || status === "diverted");
+  params.delayed = Boolean(info?.delayed) && !cancelledOrDiverted;
+  // Calendar says we're in the flight window, but live data has departure
+  // still ahead of us (and the API doesn't have it airborne).
+  params.notDeparted =
+    !landed &&
+    status !== "enroute" &&
+    !!info?.departureUtc &&
+    at.getTime() < info.departureUtc.getTime();
 
   const bufferMs = config.behavior.postArrivalBufferMinutes * 60_000;
   const expiresAt = Math.max(scheduledArrival.getTime(), landing.getTime()) + bufferMs;

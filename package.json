@@ -14,6 +14,7 @@
     "preview": "tsx src/preview.ts",
     "preview:clear": "tsx src/preview.ts --clear",
     "build": "tsc",
+    "test": "tsx --test test/*.test.ts",
     "start": "node dist/cron.js"
   },
   "dependencies": {

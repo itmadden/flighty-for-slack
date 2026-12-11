@@ -113,23 +113,35 @@ export function smallCaps(str: string): string {
     .join("");
 }
 
-// Each tile is a 5-state custom emoji (:flighty-bar-<pos>-<X>:) where X is 0..4:
-// 0 empty, 4 full. With 5 tiles that's 20 sub-units of granularity.
-const TILE_STATES = 4;
+export type BarColor = "blue" | "green" | "yellow";
 
-/** The bar as a run of custom-emoji shortcodes, e.g. ":flighty-bar-start-4::flighty-bar-middle-2:…". */
-function progressTiles(progress: number, tiles: number, arrived: boolean): string {
-  const totalUnits = tiles * TILE_STATES;
-  // Round down, and never fill the last unit until the flight has actually
-  // landed — a completely full bar means "arrived", not "almost there".
-  const filled = arrived
-    ? totalUnits
-    : Math.max(0, Math.min(totalUnits - 1, Math.floor(progress * totalUnits)));
+/**
+ * The bar as a run of custom-emoji shortcodes, `:flight-{color}-{kind}-{ss}:`.
+ *
+ * A plane glyph slides along a route line and crosses cell boundaries, so each
+ * cell's state depends on where the plane is relative to it: 00 = not reached,
+ * 16 = passed, 01–15 = the plane is in or overlapping the cell. With n cells
+ * the plane has 8n − 5 positions (0 = at the origin, 8n − 6 = at the
+ * destination). "pre" (not departed) has no plane: every cell is 00.
+ *
+ * The shortcodes are joined with nothing between them — the plane is split
+ * across two adjacent emoji at some positions, so any separator breaks it.
+ */
+export function flightBar(
+  progress: number | "pre",
+  color: BarColor = "blue",
+  n = 5,
+): string {
+  const maxP = 8 * n - 6;
+  const p =
+    progress === "pre"
+      ? null
+      : Math.round(Math.min(1, Math.max(0, progress)) * maxP);
   let out = "";
-  for (let i = 0; i < tiles; i++) {
-    const level = Math.max(0, Math.min(TILE_STATES, filled - i * TILE_STATES));
-    const position = i === 0 ? "start" : i === tiles - 1 ? "end" : "middle";
-    out += `:flighty-bar-${position}-${level}:`;
+  for (let i = 0; i < n; i++) {
+    const kind = i === 0 ? "start" : i === n - 1 ? "end" : "mid";
+    const state = p === null ? 0 : Math.max(0, Math.min(16, p - 8 * i + 7));
+    out += `:flight-${color}-${kind}-${String(state).padStart(2, "0")}:`;
   }
   return out;
 }
@@ -140,15 +152,15 @@ type ExitSide = "left" | "right" | null;
 function progressBar(
   originAirport: string,
   destinationAirport: string,
-  progress: number,
+  progress: number | "pre",
+  color: BarColor,
   exitSide: ExitSide,
   tiles: number,
-  arrived: boolean,
 ): string {
   const dest = smallCaps(destinationAirport);
   const destLabel =
     exitSide === "left" ? `•${dest}` : exitSide === "right" ? `${dest}•` : dest;
-  return `${smallCaps(originAirport)}  ${progressTiles(progress, tiles, arrived)}  ${destLabel}`;
+  return `${smallCaps(originAirport)}  ${flightBar(progress, color, tiles)}  ${destLabel}`;
 }
 
 /** Format a duration in ms as a compact "3m" / "1h 20m" string. */
@@ -199,6 +211,10 @@ export interface FlightOooParams {
   arrived?: boolean;
   /** True when past the estimated landing time but not yet marked arrived. */
   landingSoon?: boolean;
+  /** True when live data says the flight hasn't left yet — bar has no plane. */
+  notDeparted?: boolean;
+  /** True when live data says the flight is running late — bar turns yellow. */
+  delayed?: boolean;
 }
 
 const DEFAULT_TILES = 5;
@@ -212,13 +228,17 @@ function detailLine(p: FlightOooParams): string {
 
 /** In-flight OOO message as markdown: progress bar + countdown to landing. */
 export function renderFlightOooMarkdown(p: FlightOooParams): string {
+  // Arrived: green, plane parked at the destination. Otherwise yellow when
+  // delayed, blue when not; no plane at all until the flight has departed.
+  const color: BarColor = p.arrived ? "green" : p.delayed ? "yellow" : "blue";
+  const progress = p.arrived ? 1 : p.notDeparted ? "pre" : p.progress;
   const bar = progressBar(
     p.originAirport,
     p.destinationAirport,
-    p.progress,
+    progress,
+    color,
     p.exitSide ?? null,
     p.barLength ?? DEFAULT_TILES,
-    p.arrived ?? false,
   );
   const timing = p.arrived
     ? "Landed"

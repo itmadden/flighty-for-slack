@@ -11,6 +11,7 @@ export interface FlightInfo {
   arrivalScheduledUtc: Date | null;
   rawStatus: string; // API status, e.g. "Expected", "EnRoute"
   statusLabel: string; // human label: "On time", "Delayed 25m", …
+  delayed: boolean; // arrival estimate is DELAY_THRESHOLD_MINUTES+ behind schedule
 }
 
 /**
@@ -60,6 +61,9 @@ function formatDelay(minutes: number): string {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+/** Arrival delay (minutes behind schedule) at which a flight counts as delayed. */
+const DELAY_THRESHOLD_MINUTES = 10;
+
 /** Derive a short human status label from the raw status and arrival delay. */
 function deriveStatusLabel(rawStatus: string, delayMinutes: number): string {
   const s = rawStatus.toLowerCase();
@@ -67,7 +71,7 @@ function deriveStatusLabel(rawStatus: string, delayMinutes: number): string {
   if (s === "diverted") return "Diverted";
   if (s === "arrived") return "Arrived";
   if (s === "enroute") return "In flight";
-  if (delayMinutes >= 10) return `Delayed ${formatDelay(delayMinutes)}`;
+  if (delayMinutes >= DELAY_THRESHOLD_MINUTES) return `Delayed ${formatDelay(delayMinutes)}`;
   return "On time";
 }
 
@@ -117,6 +121,7 @@ export function parseFlightInfo(
     arrivalScheduledUtc,
     rawStatus,
     statusLabel: deriveStatusLabel(rawStatus, delayMinutes),
+    delayed: delayMinutes >= DELAY_THRESHOLD_MINUTES,
   };
 }
 

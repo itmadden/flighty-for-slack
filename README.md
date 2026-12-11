@@ -162,19 +162,23 @@ SFO ➞ SNA • Departs in 2h 50m
 On time • Track • Last updated 10:48 PDT
 ```
 
-**In-flight** (between departure and arrival) — a progress bar of 5 custom emoji
-tiles (`:flighty-bar-start-X:` / `:flighty-bar-middle-X:` / `:flighty-bar-end-X:`,
-where `X` is 0–4) plus a countdown to landing:
+**In-flight** (between departure and arrival) — a 5-emoji route bar with a
+plane sliding along it, plus a countdown to landing:
 
 ```
 UA 5440
 
-SFO  [▓▓▓▒░]  SNA • Lands in 36m
+SFO  [━━━✈┄┄]  SNA • Lands in 36m
 On time • Track • Last updated 14:50 PDT
 ```
 
-The emoji tiles must be uploaded to your Slack workspace
-(`flighty-bar-start-0`…`4`, `flighty-bar-middle-0`…`4`, `flighty-bar-end-0`…`4`).
+The bar is built by `flightBar` in [status.ts](src/status.ts) from custom emoji
+named `:flight-{color}-{kind}-{ss}:` — `color` is `blue` (on time), `yellow`
+(delayed) or `green` (arrived); `kind` is `start`, `mid` or `end`; `ss` is a
+two-digit state `00`–`16` (`00` not reached, `16` passed, `01`–`15` the plane is
+in or overlapping the cell). They must be uploaded to your Slack workspace:
+`start` needs `00` and `07`–`16`, `mid` needs `00`–`16`, `end` needs `00`–`09`
+and `16`, in each colour.
 
 Once the flight lands, `Lands in Xm` becomes `Arrived`, and the status lingers
 for `POST_ARRIVAL_BUFFER_MINUTES` (expiring at the later of scheduled arrival and
