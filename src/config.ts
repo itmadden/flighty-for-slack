@@ -66,6 +66,11 @@ export const config = {
     get postArrivalBufferMinutes() {
       return Number(optional("POST_ARRIVAL_BUFFER_MINUTES", "15"));
     },
+    // Longest gap between two legs that still counts as a connection (and
+    // shows the layover status in between). Longer gaps are separate trips.
+    get maxLayoverHours() {
+      return Number(optional("MAX_LAYOVER_HOURS", "6"));
+    },
     get pollIntervalSeconds() {
       return Number(optional("POLL_INTERVAL_SECONDS", "300"));
     },

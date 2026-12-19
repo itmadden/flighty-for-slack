@@ -147,13 +147,15 @@ the **Cron Jobs** tab.
 | `RAPIDAPI_KEY`           | _(none)_       | AeroDataBox key for airport codes + live status.    |
 | `PREFLIGHT_HOURS`        | `3`            | Hours before departure to show the pre-flight status.|
 | `POST_ARRIVAL_BUFFER_MINUTES` | `15`      | Minutes to keep the "Arrived" status up after landing.|
+| `MAX_LAYOVER_HOURS`      | `6`            | Longest gap between flights that counts as a connection (shows the layover status). |
 | `POLL_INTERVAL_SECONDS`  | `300`          | Scheduler-only check interval.                      |
 
 The status uses a per-airline emoji `:flighty-<airline>:` (e.g. `:flighty-ua:`)
-and has two phases, both expiring at the flight's scheduled arrival:
+and has three phases. Each expires shortly after the flight lands (live landing time
+when known); a delayed flight stays up until it has actually landed:
 
 The pill is always the flight number (`UA 5440`); the OOO message changes by
-phase, both built from live AeroDataBox data.
+phase, each built from live AeroDataBox data.
 
 **Pre-flight** (within `PREFLIGHT_HOURS` before departure) — route + countdown to
 takeoff, so people see you're about to be offline:
@@ -163,6 +165,17 @@ UA 5440
 
 SFO ➞ SNA • Departs in 2h 50m
 On time • Track • Last updated 10:48 PDT
+```
+
+**Layover** (between two connecting flights, i.e. the next one departs within
+`MAX_LAYOVER_HOURS` of the last one's arrival) — replaces both the "Landed" and
+the pre-flight status, with the onward flight and its gate:
+
+```
+UA 1234
+
+Layover in DEN • UA 1234 to BOS departs in 1h 15m
+On time • Terminal B · Gate B32 • Track • Last updated 12:15 MDT
 ```
 
 **In-flight** (between departure and arrival) — a 5-emoji route bar with a

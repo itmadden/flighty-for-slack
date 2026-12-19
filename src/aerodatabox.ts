@@ -12,6 +12,7 @@ export interface FlightInfo {
   rawStatus: string; // API status, e.g. "Expected", "EnRoute"
   statusLabel: string; // human label: "On time", "Delayed 25m", …
   delayed: boolean; // arrival estimate is DELAY_THRESHOLD_MINUTES+ behind schedule
+  departureGate: string; // e.g. "Terminal B · Gate B32", "Gate 12", or ""
 }
 
 /**
@@ -97,6 +98,18 @@ function pickLeg(raw: unknown[], departureHint?: Date): unknown {
   return best;
 }
 
+/** "Terminal B · Gate B32" from whichever of terminal/gate the API has. */
+function gateLabel(endpoint: any): string {
+  const parts: string[] = [];
+  if (typeof endpoint?.terminal === "string" && endpoint.terminal) {
+    parts.push(`Terminal ${endpoint.terminal}`);
+  }
+  if (typeof endpoint?.gate === "string" && endpoint.gate) {
+    parts.push(`Gate ${endpoint.gate}`);
+  }
+  return parts.join(" · ");
+}
+
 /** Parse the best-matching record of an AeroDataBox response into FlightInfo. */
 export function parseFlightInfo(
   raw: unknown[] | null,
@@ -122,6 +135,7 @@ export function parseFlightInfo(
     rawStatus,
     statusLabel: deriveStatusLabel(rawStatus, delayMinutes),
     delayed: delayMinutes >= DELAY_THRESHOLD_MINUTES,
+    departureGate: gateLabel(f.departure),
   };
 }
 

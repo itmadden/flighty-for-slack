@@ -105,35 +105,80 @@ export function parseFlights(
     .sort((a, b) => a.start.getTime() - b.start.getTime());
 }
 
-export type FlightPhase = "preflight" | "inflight";
+export type FlightPhase = "preflight" | "inflight" | "connecting";
 
 export interface CurrentFlight {
   flight: Flight;
   phase: FlightPhase;
+  /** For "connecting": the inbound leg you just got off. */
+  inbound?: Flight;
+}
+
+/**
+ * Whether `next` is a connection out of `prev`: it departs after `prev`'s
+ * scheduled arrival, with no more than `maxLayoverMs` in between. Gmail
+ * creates one calendar event per leg, so connections have to be inferred from
+ * the timing.
+ */
+export function isConnection(prev: Flight, next: Flight, maxLayoverMs: number): boolean {
+  const gap = next.start.getTime() - prev.end.getTime();
+  return gap >= 0 && gap <= maxLayoverMs;
 }
 
 /**
  * Return the flight we should show a status for at `now`, and which phase it's
  * in:
- *   - "inflight"  — from scheduled departure until arrival + `postBufferMs`
- *                   (the buffer keeps the "Arrived" status up after landing).
- *   - "preflight" — within `preflightWindowMs` before departure.
- * If flights overlap, the one departing soonest wins.
+ *   - "inflight"   — from scheduled departure until arrival + `postBufferMs`
+ *                    (the buffer keeps the "Arrived" status up after landing).
+ *                    A leg with an onward connection gets no buffer: the
+ *                    layover status takes over as soon as it lands.
+ *   - "connecting" — between a leg's arrival and the departure of its
+ *                    connection (see isConnection), however long that is.
+ *   - "preflight"  — within `preflightWindowMs` before departure.
+ * Flights are checked in departure order, so an earlier leg wins.
  */
 export function currentFlight(
   flights: Flight[],
   now: Date,
   preflightWindowMs: number,
   postBufferMs = 0,
+  maxLayoverMs = 0,
 ): CurrentFlight | null {
   const t = now.getTime();
-  for (const flight of flights) {
+  for (let i = 0; i < flights.length; i++) {
+    const flight = flights[i];
     const start = flight.start.getTime();
     const end = flight.end.getTime();
-    if (t >= start && t < end + postBufferMs) return { flight, phase: "inflight" };
+    const prev = flights[i - 1];
+    const next = flights[i + 1];
+    const connectsOnward = next !== undefined && isConnection(flight, next, maxLayoverMs);
+    const buffer = connectsOnward ? 0 : postBufferMs;
+
+    if (t >= start && t < end + buffer) return { flight, phase: "inflight" };
+    if (t < start && prev && isConnection(prev, flight, maxLayoverMs) && t >= prev.end.getTime()) {
+      return { flight, phase: "connecting", inbound: prev };
+    }
     if (t >= start - preflightWindowMs && t < start) {
       return { flight, phase: "preflight" };
     }
   }
   return null;
+}
+
+/**
+ * The flight a status we set belongs to: the latest one that has already
+ * departed (per the calendar) whose number matches the status text, e.g.
+ * "UA 5440". Used to keep a delayed flight live past its calendar arrival.
+ */
+export function flightForStatus(
+  flights: Flight[],
+  statusText: string,
+  now: Date,
+): Flight | null {
+  let match: Flight | null = null;
+  for (const f of flights) {
+    if (f.start.getTime() > now.getTime()) break;
+    if (`${f.airline} ${f.number}` === statusText) match = f;
+  }
+  return match;
 }

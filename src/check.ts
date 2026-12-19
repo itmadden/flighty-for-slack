@@ -1,11 +1,18 @@
 import { config } from "./config.js";
 import { now as clockNow } from "./clock.js";
 import { fetchEvents } from "./google.js";
-import { currentFlight, parseFlights, type Flight } from "./flights.js";
+import {
+  currentFlight,
+  flightForStatus,
+  parseFlights,
+  type CurrentFlight,
+  type Flight,
+} from "./flights.js";
 import { getFlightInfo } from "./aerodatabox.js";
 import { clearStatus, getStatus, setStatus } from "./slack.js";
 import {
   formatClockTime,
+  formatConnectingStatus,
   formatFlightStatus,
   formatPreflightStatus,
   formatTimeRemaining,
@@ -45,6 +52,10 @@ export interface FlightPlan {
   params: FlightOooParams;
   /** When Slack should auto-clear the status (unix seconds). */
   expirationUnix: number;
+  /** Best estimate of departure: live if known, else the calendar time. */
+  departsAt: Date;
+  /** True once the flight has landed (live status, or past the ETA without live data). */
+  landed: boolean;
 }
 
 /**
@@ -80,6 +91,7 @@ export async function buildFlightPlan(
     if (info.originAirport) params.originAirport = info.originAirport;
     if (info.destinationAirport) params.destinationAirport = info.destinationAirport;
     params.statusLabel = info.statusLabel;
+    if (info.departureGate) params.departureGate = info.departureGate;
     if (info.arrivalScheduledUtc) scheduledArrival = info.arrivalScheduledUtc;
     if (info.arrivalUtc) landing = info.arrivalUtc;
     if (info.departureUtc && info.arrivalUtc) {
@@ -117,6 +129,8 @@ export async function buildFlightPlan(
   return {
     params: { ...params, ...(override ?? {}) },
     expirationUnix: Math.floor(expiresAt / 1000),
+    departsAt: info?.departureUtc ?? flight.start,
+    landed,
   };
 }
 
@@ -141,26 +155,52 @@ export async function checkAndUpdate(
 
   const preflightWindowMs = config.behavior.preflightHours * 3600_000;
   const postBufferMs = config.behavior.postArrivalBufferMinutes * 60_000;
-  const active = currentFlight(flights, now, preflightWindowMs, postBufferMs);
+  const maxLayoverMs = config.behavior.maxLayoverHours * 3600_000;
+  let active: CurrentFlight | null = currentFlight(
+    flights,
+    now,
+    preflightWindowMs,
+    postBufferMs,
+    maxLayoverMs,
+  );
+  let plan: FlightPlan | undefined;
+
   const current = await getStatus();
   const weOwnCurrent = isFlightEmoji(current.emoji);
+  const ownedAndLive =
+    weOwnCurrent && current.expiration > 0 && current.expiration * 1000 > now.getTime();
+
+  // The calendar only knows scheduled times. If our status is still up for a
+  // flight whose calendar window has ended, ask live data whether it has
+  // actually landed: a delayed flight stays "in flight" (rather than handing
+  // over to the next leg's layover/pre-flight status, or freezing), and keeps
+  // its "Landed" status for the buffer when nothing else is due.
+  if (ownedAndLive) {
+    const held = flightForStatus(flights, current.text, now);
+    const alreadyActive = active?.phase === "inflight" && active.flight === held;
+    if (held && !alreadyActive) {
+      const heldPlan = await buildFlightPlan(held, now, options.flightData?.(held));
+      const stillUp = heldPlan.expirationUnix * 1000 > now.getTime();
+      if (!heldPlan.landed || (!active && stillUp)) {
+        log(`"${held.summary}" is past its calendar arrival but ${heldPlan.landed ? "only just landed" : "hasn't landed yet"} — keeping it.`);
+        active = { flight: held, phase: "inflight" };
+        plan = heldPlan;
+      }
+    }
+  }
 
   if (active) {
     const { flight, phase } = active;
-    const { params: oooParams, expirationUnix } = await buildFlightPlan(
-      flight,
-      now,
-      options.flightData?.(flight),
-    );
+    const { params: oooParams, expirationUnix, departsAt } =
+      plan ?? (await buildFlightPlan(flight, now, options.flightData?.(flight)));
+    const departsIn = formatTimeRemaining(departsAt.getTime() - now.getTime());
 
     const formatted =
       phase === "inflight"
         ? formatFlightStatus(flight, oooParams)
-        : formatPreflightStatus(
-            flight,
-            oooParams,
-            formatTimeRemaining(flight.start.getTime() - now.getTime()),
-          );
+        : phase === "connecting" && active.inbound
+          ? formatConnectingStatus(flight, active.inbound, oooParams, departsIn)
+          : formatPreflightStatus(flight, oooParams, departsIn);
     const { text: desiredText, emoji: desiredEmoji, canonical, oooMessage } = formatted;
 
     const unchanged =

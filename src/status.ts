@@ -215,15 +215,21 @@ export interface FlightOooParams {
   notDeparted?: boolean;
   /** True when live data says the flight is running late — bar turns yellow. */
   delayed?: boolean;
+  /** Departure terminal/gate, e.g. "Terminal B · Gate B32" (pre-departure only). */
+  departureGate?: string;
 }
 
 const DEFAULT_TILES = 5;
 
-/** Shared second line: **status** • [Track](link) • Last updated 10:05 PDT */
-function detailLine(p: FlightOooParams): string {
+/**
+ * Shared second line: **status** • [Track](link) • Last updated 10:05 PDT.
+ * Before departure the gate goes after the status, when known.
+ */
+function detailLine(p: FlightOooParams, withGate = false): string {
   const status = p.statusLabel ? `**${p.statusLabel}** • ` : "";
+  const gate = withGate && p.departureGate ? `${p.departureGate} • ` : "";
   const updated = p.lastUpdated ? ` • Last updated ${p.lastUpdated}` : "";
-  return `${status}[Track](${p.trackingLink})${updated}`;
+  return `${status}${gate}[Track](${p.trackingLink})${updated}`;
 }
 
 /** In-flight OOO message as markdown: progress bar + countdown to landing. */
@@ -254,7 +260,23 @@ export function renderPreflightOooMarkdown(
   departsIn: string,
 ): string {
   const route = `${smallCaps(p.originAirport)} ➞ ${smallCaps(p.destinationAirport)}`;
-  return `${route} • Departs in ${departsIn}\n\n${detailLine(p)}`;
+  return `${route} • Departs in ${departsIn}\n\n${detailLine(p, true)}`;
+}
+
+/**
+ * Layover OOO message as markdown: where you're connecting, the onward flight
+ * and a countdown to its departure. `p` describes the onward leg;
+ * `layoverFallback` names the connecting city when live data has no airport.
+ */
+export function renderConnectingOooMarkdown(
+  p: FlightOooParams,
+  onward: Flight,
+  departsIn: string,
+  layoverFallback: string,
+): string {
+  const layover = p.originAirport ? smallCaps(p.originAirport) : layoverFallback;
+  const flight = `${onward.airline} ${onward.number}`;
+  return `Layover in ${layover} • ${flight} to ${smallCaps(p.destinationAirport)} departs in ${departsIn}\n\n${detailLine(p, true)}`;
 }
 
 /** The OOO message as the JSON string Slack's `ooo_message` field expects. */
@@ -264,6 +286,15 @@ export function renderFlightOoo(p: FlightOooParams): string {
 
 export function renderPreflightOoo(p: FlightOooParams, departsIn: string): string {
   return oooRichText(renderPreflightOooMarkdown(p, departsIn));
+}
+
+export function renderConnectingOoo(
+  p: FlightOooParams,
+  onward: Flight,
+  departsIn: string,
+  layoverFallback: string,
+): string {
+  return oooRichText(renderConnectingOooMarkdown(p, onward, departsIn, layoverFallback));
 }
 
 // Slack only renders `ooo_message` when the canonical status is this value.
@@ -310,5 +341,25 @@ export function formatPreflightStatus(
     emoji: flightEmoji(flight.airline),
     canonical: OOO_CANONICAL,
     oooMessage: renderPreflightOoo(ooo, departsIn),
+  };
+}
+
+/**
+ * Shape the Slack status during a layover. The pill is the onward flight's
+ * number (it's the flight you're waiting for); the OOO names the layover
+ * airport and counts down to the onward departure.
+ */
+export function formatConnectingStatus(
+  onward: Flight,
+  inbound: Flight,
+  ooo: FlightOooParams,
+  departsIn: string,
+): FormattedStatus {
+  const text = `${onward.airline} ${onward.number}`;
+  return {
+    text: truncate(text),
+    emoji: flightEmoji(onward.airline),
+    canonical: OOO_CANONICAL,
+    oooMessage: renderConnectingOoo(ooo, onward, departsIn, inbound.destination),
   };
 }
